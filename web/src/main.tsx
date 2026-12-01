@@ -207,6 +207,8 @@ function App() {
 
       {current==='#readme' && <div>
         <L c># zk compliance gate · research prototype</L>
+        {address&&<L c># gate <Short v={address}/></L>}
+        {ballotAddress&&<L c># ballot <Short v={ballotAddress}/></L>}
         <L c># login → identity → apply → register</L>
         <L/>
         <L c># synthetic screening only; not certified KYC/AML</L>
@@ -216,7 +218,7 @@ function App() {
         <L c># lost identities or passphrases cannot be recovered</L>
       </div>}
 
-      {message&&<L className="out" role="status">&gt; {message}</L>}
+      {message&&<L className="out" role="status">&gt; <Linked text={message}/></L>}
       <L><span className="cursor" aria-hidden="true"/></L>
     </main>
     <Palette commands={commands}/>
@@ -270,7 +272,18 @@ function StepLine({step}:{step:Step&{t0:number}}) {
 function Short({v}:{v:string}) {
   const [copied,setCopied]=useState(false);
   const short=v.length>16?`${v.slice(0,v.startsWith('0x')?6:4)}…${v.slice(-4)}`:v;
-  return <button type="button" className="short" title={v} aria-label={`${v}, copy`} onClick={()=>{void navigator.clipboard?.writeText(v).then(()=>{setCopied(true);setTimeout(()=>setCopied(false),1200)}).catch(()=>{})}}>{copied?'copied':short}</button>;
+  const url=explorer(v);
+  return <><button type="button" className="short" title={v} aria-label={`${v}, copy`} onClick={()=>{void navigator.clipboard?.writeText(v).then(()=>{setCopied(true);setTimeout(()=>setCopied(false),1200)}).catch(()=>{})}}>{copied?'copied':short}</button>{url&&<a className="ext" href={url} target="_blank" rel="noreferrer" aria-label={`Open ${short} on Etherscan`}>↗</a>}</>;
+}
+/** Sepolia only: link transaction hashes and addresses to the public explorer. */
+function explorer(v:string) {
+  if(import.meta.env.VITE_CHAIN_ID!=='11155111')return null;
+  if(/^0x[0-9a-fA-F]{64}$/.test(v))return `https://sepolia.etherscan.io/tx/${v}`;
+  if(/^0x[0-9a-fA-F]{40}$/.test(v))return `https://sepolia.etherscan.io/address/${v}`;
+  return null;
+}
+function Linked({text}:{text:string}) {
+  return <>{text.split(/(0x[0-9a-fA-F]{64}|0x[0-9a-fA-F]{40})/).map((t,i)=>explorer(t)?<Short key={i} v={t}/>:t)}</>;
 }
 function L({c,className,role,children}:{c?:boolean;className?:string;role?:string;children?:React.ReactNode}) {
   return <div className={['ln',c&&'cm',className].filter(Boolean).join(' ')} role={role}><div className="lc">{children}</div></div>;

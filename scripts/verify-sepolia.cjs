@@ -18,6 +18,7 @@ async function main() {
     ['SemaphoreVerifier',deployment.verifier,'@semaphore-protocol/contracts/base/SemaphoreVerifier.sol:SemaphoreVerifier'],
     ['Semaphore',deployment.semaphore,'@semaphore-protocol/contracts/Semaphore.sol:Semaphore'],
     ['ComplianceGate',deployment.gate,'contracts/ComplianceGate.sol:ComplianceGate'],
+    ...(deployment.ballot ? [['AnonymousBallot',deployment.ballot,'contracts/AnonymousBallot.sol:AnonymousBallot']] : []),
   ];
   let tickets = fs.existsSync(ticketPath) ? fs.readFileSync(ticketPath,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
   for (const [name,address,fqn] of contracts) {
@@ -25,6 +26,8 @@ async function main() {
     if (lookup.ok) {
       const result = await lookup.json();
       if (result.match === 'exact_match') { console.log(`${name}: exact match`); continue; }
+      // Sourcify may already list identical bytecode with different metadata: source verified, metadata hash differs.
+      if (result.match === 'match') { console.log(`${name}: partial match (already verified by Sourcify)`); continue; }
       throw new Error(`${name} is already listed without an exact match; inspect before retrying`);
     }
     if (lookup.status !== 404) throw new Error(`${name} lookup failed: ${lookup.status}`);

@@ -113,3 +113,6 @@ td .short{color:var(--text-2)}
 .filter.flush{margin-left:0}
 .bar-cell{width:40%}
 .bar{display:block;height:8px;min-width:2px;background:var(--mn-blue);border-radius:2px}
+.ext{margin-left:.6ch;color:var(--mn-blue-text);text-decoration:none}
+.ext:hover{color:var(--mn-white)}
+.ext:focus-visible{outline:2px solid var(--mn-blue-text);outline-offset:2px}

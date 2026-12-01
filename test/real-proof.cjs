@@ -30,11 +30,13 @@ describe("Semaphore real proof integration", function () {
     await expectRevert(() => gate.connect(bob).registerWithProof(currentProof), 'WrongMessage');
     const altered = { ...currentProof, points: [...currentProof.points] };
     altered.points[0] = (BigInt(altered.points[0]) + 1n).toString();
-    await expectRevert(() => gate.connect(alice).registerWithProof(altered), 'Semaphore__InvalidProof');
+    await expectRevert(() => gate.connect(alice).registerWithProof(altered), 'InvalidProof');
     expect(await gate.registered(alice.address)).to.equal(false);
     let nonmemberRejected = false;
     try { await generateProof(new Identity(), currentGroup, await gate.registrationMessage(bob.address), await gate.registrationScope()); } catch { nonmemberRejected = true; }
     expect(nonmemberRejected).to.equal(true);
+    // Front-running: a copied pending proof sent straight to Semaphore must not block the registration.
+    await semaphore.connect(charlie).validateProof(await gate.groupId(), currentProof);
     const receipt = await (await gate.connect(alice).registerWithProof(currentProof)).wait();
     console.log(`    Registration gas: ${receipt.gasUsed}`);
     expect(await gate.registered(alice.address)).to.equal(true);
@@ -42,7 +44,7 @@ describe("Semaphore real proof integration", function () {
     await gate.approveIdentity(another.commitment);
     currentGroup.addMember(another.commitment);
     const second = await generateProof(identity, currentGroup, await gate.registrationMessage(bob.address), await gate.registrationScope());
-    await expectRevert(() => gate.connect(bob).registerWithProof(second), 'Semaphore__YouAreUsingTheSameNullifierTwice');
+    await expectRevert(() => gate.connect(bob).registerWithProof(second), 'NullifierUsed');
     expect(await gate.registered(bob.address)).to.equal(false);
     const siblings = currentGroup.generateMerkleProof(currentGroup.indexOf(identity.commitment)).siblings;
     await gate.revokeIdentity(identity.commitment, siblings);

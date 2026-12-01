@@ -13,6 +13,9 @@ contract ComplianceGate {
     bytes32 public immutable policyId;
     mapping(uint256 => bool) public approved;
     mapping(address => bool) public registered;
+    /// Tracked here instead of via semaphore.validateProof, which anyone can call: a copied pending
+    /// proof sent straight to Semaphore could otherwise burn the nullifier and block the registration.
+    mapping(uint256 => bool) public nullifierUsed;
 
     error Unauthorized();
     error InvalidCommitment();
@@ -22,6 +25,8 @@ contract ComplianceGate {
     error StaleRoot();
     error WrongScope();
     error WrongMessage();
+    error NullifierUsed();
+    error InvalidProof();
 
     event IdentityApproved(uint256 indexed commitment);
     event IdentityRevoked(uint256 indexed commitment);
@@ -68,7 +73,9 @@ contract ComplianceGate {
         if (proof.merkleTreeRoot != ISemaphoreGroups(address(semaphore)).getMerkleTreeRoot(groupId)) revert StaleRoot();
         if (proof.scope != registrationScope()) revert WrongScope();
         if (proof.message != registrationMessage(msg.sender)) revert WrongMessage();
-        semaphore.validateProof(groupId, proof);
+        if (nullifierUsed[proof.nullifier]) revert NullifierUsed();
+        if (!semaphore.verifyProof(groupId, proof)) revert InvalidProof();
+        nullifierUsed[proof.nullifier] = true;
         registered[msg.sender] = true;
         emit Registered(msg.sender, proof.nullifier);
     }

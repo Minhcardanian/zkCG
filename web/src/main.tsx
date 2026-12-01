@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Identity } from '@semaphore-protocol/core';
 import { createIdentity, hasIdentity, unlockIdentity } from './identity';
-import { audit, connect, connectAudit, register } from './chain';
+import { audit, connect, connectAudit, register, type Step } from './chain';
 import './style.css';
 
 type Application = {id:string; commitment:string; reference:string; decision:string; synthetic_age:number; synthetic_jurisdiction:string; synthetic_screening_clear:boolean};
@@ -47,12 +47,13 @@ function App() {
   const auditData=auditResult && auditResult.address===address ? auditResult.data : null;
   const [approvalCheck,setApprovalCheck]=useState<{commitment:string; address:string; approved:boolean}|null>(null);
   const [recoveryHash,setRecoveryHash]=useState('');
+  const [proveLog,setProveLog]=useState<(Step&{t0:number})[]>([]);
   const [apps,setApps]=useState<Application[]>([]), [ops,setOps]=useState<Operation[]>([]), [message,setMessage]=useState(''), [busy,setBusy]=useState(false);
   const tabs:[string,string][]=[['#access','login'],...(session?.role==='participant'?[['#identity','identity'],['#eligibility','apply'],['#registration','register']] as [string,string][]:[]),...(session?.role==='issuer'?[['#issuer','issuer']] as [string,string][]:[]),['#audit','audit'],['#readme','readme']];
   const current=tabs.some(([href])=>href===activeSection)?activeSection:'#access';
   const go=(href:string)=>{window.location.hash=href;};
   const submit=(fn:()=>Promise<void>)=>(e:React.FormEvent)=>{e.preventDefault();void run(fn);};
-  function clearSession() { setSession(null);setIdentity(null);setAccount('');setApps([]);setOps([]);setApprovalCheck(null); }
+  function clearSession() { setProveLog([]);setSession(null);setIdentity(null);setAccount('');setApps([]);setOps([]);setApprovalCheck(null); }
   useEffect(()=>{
     if(!session||!window.ethereum)return;
     const wallet=window.ethereum as typeof window.ethereum & {on?:(event:string,listener:(value:unknown)=>void)=>void;removeListener?:(event:string,listener:(value:unknown)=>void)=>void};
@@ -143,7 +144,8 @@ function App() {
           {approvalCheck&&identity&&approvalCheck.commitment===identity.commitment.toString()&&approvalCheck.address===address&&<span className="out" role="status"> {approvalCheck.approved?'approved':'not approved'}</span>}</L>
         <L><button className="cmd secondary" disabled={busy||!address} onClick={()=>run(async()=>{const c=await connect(address);setAccount(c.account);setMessage(`Wallet connected: ${c.account}`)})}>zkcg wallet connect</button></L>
         {account&&<L className="out">wallet {account}</L>}
-        <L><button className="cmd" disabled={busy||!identity||!address} onClick={()=>run(async()=>{if(!identity)return;const c=await connect(address);if(c.account.toLowerCase()!==session.address.toLowerCase())throw new Error('Wallet account changed. Sign in again.');setAccount(c.account);const hash=await register(c.gate,c.semaphore,identity,c.account,setMessage);setMessage(`Registration confirmed: ${hash}`)})}>zkcg register --prove</button></L>
+        <L><button className="cmd" disabled={busy||!identity||!address} onClick={()=>run(async()=>{if(!identity)return;const c=await connect(address);if(c.account.toLowerCase()!==session.address.toLowerCase())throw new Error('Wallet account changed. Sign in again.');setAccount(c.account);setProveLog([]);const hash=await register(c.gate,c.semaphore,identity,c.account,st=>setProveLog(log=>{const i=log.findIndex(l=>l.id===st.id);const row={...st,t0:i<0?performance.now():log[i].t0};return i<0?[...log,row]:log.map((l,k)=>k===i?row:l);}));setMessage(`Registration confirmed: ${hash}`)})}>zkcg register --prove</button></L>
+        {proveLog.map(l=><L key={l.id} className={`step ${l.state}`}><StepLine step={l}/></L>)}
       </div>}
 
       {current==='#issuer' && <div>
@@ -222,6 +224,13 @@ function Palette({commands}:{commands:Command[]}) {
       <div className="palette-hint">↑↓ select · enter run · esc close</div>
     </div>
   </div>;
+}
+function StepLine({step}:{step:Step&{t0:number}}) {
+  const [now,setNow]=useState(performance.now());
+  useEffect(()=>{if(step.state!=='run')return;const t=setInterval(()=>setNow(performance.now()),100);return ()=>clearInterval(t);},[step.state]);
+  const secs=((step.ms??now-step.t0)/1000).toFixed(1);
+  const mark=step.state==='ok'?'ok':step.state==='fail'?'failed':'…';
+  return <><span aria-hidden="true">{step.state==='run'?'~ ':'> '}</span>{step.text} <span className="step-mark">{mark}</span> <span className="step-time">{secs}s</span></>;
 }
 function Short({v}:{v:string}) {
   const [copied,setCopied]=useState(false);

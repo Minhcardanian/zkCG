@@ -101,3 +101,10 @@ kbd{font:inherit;font-size:12px;color:var(--mn-white);border:1px solid var(--lin
 .short:focus-visible{outline:2px solid var(--mn-blue-text);outline-offset:2px}
 td .short{color:var(--text-2)}
 .nw{white-space:nowrap}
+
+/* Proving / registration step log */
+.step{color:var(--text-2)}
+.step .step-time{color:var(--dim)}
+.step.ok .step-mark{color:var(--mn-blue-text)}
+.step.run .step-mark{color:var(--muted)}
+.step.fail,.step.fail .step-mark{color:#ff8a8a}

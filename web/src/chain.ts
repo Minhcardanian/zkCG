@@ -1,6 +1,6 @@
 import { BrowserProvider, JsonRpcProvider, Contract, zeroPadValue, toBeHex, type Eip1193Provider } from 'ethers';
 import { Group, generateProof, type Identity } from '@semaphore-protocol/core';
-import { withProvingArtifacts } from './proving-artifacts';
+import { loadProvingArtifacts, withArtifactUrls } from './proving-artifacts';
 import { confirmRegistration } from './transaction';
 import gateArtifact from '../../artifacts/contracts/ComplianceGate.sol/ComplianceGate.json';
 import semaphoreArtifact from '../../artifacts/@semaphore-protocol/contracts/Semaphore.sol/Semaphore.json';
@@ -76,18 +76,29 @@ export async function reconstruct(semaphore: Contract, groupId: bigint): Promise
   if (group.root !== await semaphore.getMerkleTreeRoot(groupId)) throw new Error('Group state is out of date. Retry with a complete RPC history.');
   return group;
 }
-export async function register(gate: Contract, semaphore: Contract, identity: Identity, account: string, progress: (message: string) => void) {
-  const group = await reconstruct(semaphore, await gate.groupId());
-  if (group.indexOf(identity.commitment) < 0) throw new Error('This identity is not currently approved.');
-  progress('Checking proving artifacts and generating the proof locally; this may take a moment…');
-  const merkleProof = group.generateMerkleProof(group.indexOf(identity.commitment));
+export type StepState = 'run' | 'ok' | 'fail';
+/** One public progress line. Never put identity secrets, witnesses or proof values in it. */
+export type Step = { id: string; text: string; state: StepState; ms?: number };
+export async function register(gate: Contract, semaphore: Contract, identity: Identity, account: string, progress: (step: Step) => void) {
+  const step = async <T,>(id: string, text: string, fn: () => Promise<T>, done?: (value: T) => string): Promise<T> => {
+    const started = performance.now();
+    progress({ id, text, state: 'run' });
+    try {
+      const value = await fn();
+      progress({ id, text: done ? done(value) : text, state: 'ok', ms: performance.now() - started });
+      return value;
+    } catch (error) { progress({ id, text, state: 'fail', ms: performance.now() - started }); throw error; }
+  };
+  const group = await step('group', 'rebuilding group from chain', async () => reconstruct(semaphore, await gate.groupId()), g => `rebuilt group from chain (${g.size} members)`);
+  const index = group.indexOf(identity.commitment);
+  if (index < 0) throw new Error('This identity is not currently approved.');
+  const merkleProof = group.generateMerkleProof(index);
   const depth = merkleProof.siblings.length || 1;
-  const message = await gate.registrationMessage(account);
-  const scope = await gate.registrationScope();
-  const proof = await withProvingArtifacts(depth, artifacts => generateProof(identity, merkleProof, message, scope, depth, artifacts));
-  progress('Confirm the transaction in your wallet.');
+  const [message, scope] = await Promise.all([gate.registrationMessage(account), gate.registrationScope()]);
+  const artifacts = await step('artifacts', 'fetching and verifying proving artifacts', () => loadProvingArtifacts(depth), () => 'proving artifacts verified');
+  const proof = await step('prove', 'generating proof on this device', () => withArtifactUrls(artifacts, urls => generateProof(identity, merkleProof, message, scope, depth, urls)), () => 'proof generated on this device');
   let tx;
-  try { tx = await gate.registerWithProof(proof); }
+  try { tx = await step('wallet', 'confirm the transaction in your wallet', () => gate.registerWithProof(proof), () => 'transaction submitted'); }
   catch (error) {
     const e = error as {code?: string | number; error?: {code?: number}; info?: {error?: {code?: number}}};
     const code = e.info?.error?.code ?? e.error?.code ?? e.code;
@@ -95,8 +106,9 @@ export async function register(gate: Contract, semaphore: Contract, identity: Id
     if (code === 4100) throw new Error('Wallet authorization failed. Reconnect the account and check its permissions.');
     throw new Error('Transaction submission outcome is uncertain. Check wallet activity before retrying.');
   }
-  progress(`Transaction pending: ${tx.hash}`);
-  return confirmRegistration(tx);
+  const short = `${tx.hash.slice(0, 6)}…${tx.hash.slice(-4)}`;
+  await step('confirm', `waiting for ${short} to confirm`, () => confirmRegistration(tx), () => `${short} confirmed`);
+  return tx.hash as string;
 }
 export async function audit(gate: Contract, semaphore: Contract) {
   const groupId = await gate.groupId();

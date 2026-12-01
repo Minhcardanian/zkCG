@@ -28,9 +28,15 @@ async function verifiedBytes(depth: number, kind: ArtifactKind): Promise<Uint8Ar
   return bytes;
 }
 
-export async function withProvingArtifacts<T>(depth: number, use: (artifacts: {wasm: string; zkey: string}) => Promise<T>): Promise<T> {
-  const [wasm, zkey] = await Promise.all([verifiedBytes(depth,'wasm'), verifiedBytes(depth,'zkey')]);
+export type ProvingArtifacts = [Uint8Array, Uint8Array];
+export function loadProvingArtifacts(depth: number): Promise<ProvingArtifacts> {
+  return Promise.all([verifiedBytes(depth,'wasm'), verifiedBytes(depth,'zkey')]);
+}
+export async function withArtifactUrls<T>([wasm, zkey]: ProvingArtifacts, use: (artifacts: {wasm: string; zkey: string}) => Promise<T>): Promise<T> {
   const urls = { wasm: URL.createObjectURL(new Blob([wasm])), zkey: URL.createObjectURL(new Blob([zkey])) };
   try { return await use(urls); }
   finally { URL.revokeObjectURL(urls.wasm); URL.revokeObjectURL(urls.zkey); }
+}
+export async function withProvingArtifacts<T>(depth: number, use: (artifacts: {wasm: string; zkey: string}) => Promise<T>): Promise<T> {
+  return withArtifactUrls(await loadProvingArtifacts(depth), use);
 }

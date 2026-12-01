@@ -26,8 +26,28 @@ async function contracts(address: string, provider: BrowserProvider | JsonRpcPro
   const semaphore = new Contract(await gate.semaphore(), semaphoreArtifact.abi, provider);
   return { gate, semaphore };
 }
+async function ensureChain(wallet: Eip1193Provider) {
+  const expected = configuredChain();
+  const current = BigInt(await wallet.request({ method: 'eth_chainId' }));
+  if (current === expected) return;
+  const chainId = toBeHex(expected);
+  try { await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] }); return; }
+  catch (error) {
+    const code = (error as { code?: number; data?: { originalError?: { code?: number } } }).code ?? (error as { data?: { originalError?: { code?: number } } }).data?.originalError?.code;
+    if (code === 4001) throw new Error(`Wallet network switch was declined. Switch to chain ${expected} to continue.`);
+    if (code !== 4902 || expected !== 31337n) throw new Error(`Switch your wallet to chain ${expected}.`);
+  }
+  try {
+    await wallet.request({ method: 'wallet_addEthereumChain', params: [{ chainId, chainName: 'zkcg local (Hardhat)', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: ['http://127.0.0.1:8545'] }] });
+  } catch { throw new Error('Could not add the local network to your wallet. Add RPC http://127.0.0.1:8545, chain 31337, then try again.'); }
+}
 export async function connect(address: string) {
   if (!window.ethereum) throw new Error('Install a compatible browser wallet.');
+  try { await window.ethereum.request({ method: 'eth_requestAccounts' }); }
+  catch { throw new Error('Wallet connection was not approved. Try again.'); }
+  await ensureChain(window.ethereum);
+  try { await window.ethereum.request({ method: 'eth_requestAccounts' }); }
+  catch { throw new Error('Wallet connection was not approved on this network. Try again.'); }
   const provider = new BrowserProvider(window.ethereum);
   let signer;
   try { signer = await provider.getSigner(); }

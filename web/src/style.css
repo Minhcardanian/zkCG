@@ -108,3 +108,8 @@ td .short{color:var(--text-2)}
 .step.ok .step-mark{color:var(--mn-blue-text)}
 .step.run .step-mark{color:var(--muted)}
 .step.fail,.step.fail .step-mark{color:#ff8a8a}
+
+/* Ballot */
+.filter.flush{margin-left:0}
+.bar-cell{width:40%}
+.bar{display:block;height:8px;min-width:2px;background:var(--mn-blue);border-radius:2px}

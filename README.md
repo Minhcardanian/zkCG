@@ -29,7 +29,7 @@ This project is a demonstration, not a production service or certified KYC/AML s
    npm run deploy:local
    ```
 
-3. Copy `.env.example` to a local environment file. Set `GATE_ADDRESS`, a disposable local `ISSUER_PRIVATE_KEY`, and `ISSUER_WALLET_ADDRESSES` to the comma-separated addresses allowed to sign in as issuers. Load the variables into your shell, then start the issuer service:
+3. Copy `.env.example` to a local environment file. Set `GATE_ADDRESS` (and `BALLOT_ADDRESS` to enable voting), a disposable local `ISSUER_PRIVATE_KEY`, and `ISSUER_WALLET_ADDRESSES` to the comma-separated addresses allowed to sign in as issuers. Load the variables into your shell, then start the issuer service:
 
    ```sh
    npm run server
@@ -58,6 +58,18 @@ Proof generation downloads Semaphore proving artifacts and verifies them against
 Chain writes can be preparing, pending, confirmed, failed or unknown. Reconcile a pending operation through the issuer console or `POST /api/admin/operations/:id/reconcile`. Investigate an operation without a transaction hash before retrying; if its original hash is found, attach it through the console or `POST /api/admin/operations/:id/attach` and reconcile the receipt.
 
 The issuer can use an encrypted keystore instead of a plaintext key. Create one with `npm run keystore:create -- deployments/issuer.keystore.json`, then configure `ISSUER_KEYSTORE_PATH` and `ISSUER_KEYSTORE_PASSWORD` instead of `ISSUER_PRIVATE_KEY`. The decrypted signer remains in process memory.
+
+## Anonymous ballot
+
+`AnonymousBallot` lets every identity in the gate's group vote once per proposal without revealing which member voted.
+
+- The issuer creates proposals (title, 2–8 options, voting window) from the issuer tab or `POST /api/admin/proposals`.
+- A member proves group membership on their device. The proof's message is the chosen option and its scope is unique to the proposal, so the nullifier blocks double votes while votes on different proposals stay unlinkable.
+- The proof is sent to the issuer service's relayer (`POST /api/relay/vote`, no sign-in), which simulates it and submits the transaction. The voter's wallet never appears on chain.
+- The ballot records nullifiers itself and only calls Semaphore's read-only `verifyProof`, so a copied proof sent directly to Semaphore cannot burn a vote.
+- Only the current group root is accepted, so a revocation stops a member voting immediately; a vote proof made before an approval or revocation must be regenerated.
+
+Limits: the relayer sees the request's network origin and timing, and a voter who is signed in from the same browser can be correlated by the issuer service; members approved after a proposal opens can still vote on it; tallies are public while voting is open.
 
 ## Sepolia
 

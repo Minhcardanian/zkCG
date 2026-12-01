@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Identity } from '@semaphore-protocol/core';
 import { createIdentity, hasIdentity, unlockIdentity } from './identity';
-import { audit, connect, connectAudit, register, type Step } from './chain';
+import { audit, castVote, connect, connectAudit, listProposals, register, type Proposal, type Step } from './chain';
 import './style.css';
 
 type Application = {id:string; commitment:string; reference:string; decision:string; synthetic_age:number; synthetic_jurisdiction:string; synthetic_screening_clear:boolean};
@@ -48,12 +48,18 @@ function App() {
   const [approvalCheck,setApprovalCheck]=useState<{commitment:string; address:string; approved:boolean}|null>(null);
   const [recoveryHash,setRecoveryHash]=useState('');
   const [proveLog,setProveLog]=useState<(Step&{t0:number})[]>([]);
+  const [ballotAddress,setBallotAddress]=useState<string|null>(null), [proposals,setProposals]=useState<Proposal[]|null>(null), [choice,setChoice]=useState<Record<number,number>>({}), [voteLog,setVoteLog]=useState<(Step&{t0:number})[]>([]);
+  const [pTitle,setPTitle]=useState(''), [pOptions,setPOptions]=useState('yes, no, abstain'), [pMinutes,setPMinutes]=useState('60');
+  const logTo=(set:React.Dispatch<React.SetStateAction<(Step&{t0:number})[]>>)=>(st:Step)=>set(log=>{const i=log.findIndex(l=>l.id===st.id);const row={...st,t0:i<0?performance.now():log[i].t0};return i<0?[...log,row]:log.map((l,k)=>k===i?row:l);});
   const [apps,setApps]=useState<Application[]>([]), [ops,setOps]=useState<Operation[]>([]), [message,setMessage]=useState(''), [busy,setBusy]=useState(false);
-  const tabs:[string,string][]=[['#access','login'],...(session?.role==='participant'?[['#identity','identity'],['#eligibility','apply'],['#registration','register']] as [string,string][]:[]),...(session?.role==='issuer'?[['#issuer','issuer']] as [string,string][]:[]),['#audit','audit'],['#readme','readme']];
+  const tabs:[string,string][]=[['#access','login'],...(session?.role==='participant'?[['#identity','identity'],['#eligibility','apply'],['#registration','register']] as [string,string][]:[]),...(session?.role==='issuer'?[['#issuer','issuer']] as [string,string][]:[]),['#vote','vote'],['#audit','audit'],['#readme','readme']];
   const current=tabs.some(([href])=>href===activeSection)?activeSection:'#access';
   const go=(href:string)=>{window.location.hash=href;};
+  useEffect(()=>{api('/api/ballot').then(b=>setBallotAddress(b.ballotAddress)).catch(()=>setBallotAddress(null));},[]);
+  async function loadProposals() { if(!ballotAddress)throw new Error('Ballot is not configured on the issuer service.'); setProposals(await listProposals(ballotAddress)); }
+  useEffect(()=>{if(activeSection==='#vote'&&ballotAddress)void run(loadProposals);},[activeSection,ballotAddress]);
   const submit=(fn:()=>Promise<void>)=>(e:React.FormEvent)=>{e.preventDefault();void run(fn);};
-  function clearSession() { setProveLog([]);setSession(null);setIdentity(null);setAccount('');setApps([]);setOps([]);setApprovalCheck(null); }
+  function clearSession() { setProveLog([]);setVoteLog([]);setSession(null);setIdentity(null);setAccount('');setApps([]);setOps([]);setApprovalCheck(null); }
   useEffect(()=>{
     if(!session||!window.ethereum)return;
     const wallet=window.ethereum as typeof window.ethereum & {on?:(event:string,listener:(value:unknown)=>void)=>void;removeListener?:(event:string,listener:(value:unknown)=>void)=>void};
@@ -100,6 +106,7 @@ function App() {
       {name:'/apply',desc:'submit synthetic eligibility details',run:()=>go('#eligibility')},
       {name:'/register',desc:'check approval and register with a proof',run:()=>go('#registration')}]:[]),
     ...(session?.role==='issuer'?[{name:'/issuer',desc:'review applications and chain operations',run:()=>go('#issuer')}]:[]),
+    {name:'/vote',desc:'anonymous ballot: proposals, tallies, vote',run:()=>go('#vote')},
     {name:'/audit',desc:'public roots and events',run:()=>go('#audit')},
     {name:'/readme',desc:'privacy caveats',run:()=>go('#readme')},
     ...(session?[{name:'/whoami',desc:'show your role and address',run:()=>setMessage(`${session.role} ${session.address}`)},
@@ -149,6 +156,14 @@ function App() {
       </div>}
 
       {current==='#issuer' && <div>
+        {ballotAddress&&<form onSubmit={submit(async()=>{const options=pOptions.split(',').map(o=>o.trim()).filter(Boolean);const r=await api('/api/admin/proposals',token,{method:'POST',body:JSON.stringify({title:pTitle,options,durationMinutes:Number(pMinutes)})});setPTitle('');setMessage(`Proposal #${r.proposalId} created. Members can vote on the vote tab.`);setProposals(null);})}>
+          <L c># new proposal</L>
+          <L><Field flag="--title" label="Proposal title"><input value={pTitle} onChange={e=>setPTitle(e.target.value)} placeholder="Raise the deposit cap?" maxLength={200}/></Field></L>
+          <L><Field flag="--options" label="Options, comma separated"><input value={pOptions} onChange={e=>setPOptions(e.target.value)}/></Field></L>
+          <L><Field flag="--minutes" label="Voting window in minutes"><input type="number" min={1} value={pMinutes} onChange={e=>setPMinutes(e.target.value)}/></Field></L>
+          <L><button className="cmd" disabled={busy||!pTitle.trim()}>zkcg proposal create</button></L>
+          <L/>
+        </form>}
         <L c># review applications</L>
         <L><button className="cmd secondary" disabled={busy} onClick={()=>run(refresh)}>zkcg apps list</button>
           {apps.length>0&&<label className="filter"><span>--decision</span><select value={decisionFilter} onChange={e=>setDecisionFilter(e.target.value)}><option value="all">all</option><option value="approved">approved</option><option value="rejected">rejected</option></select></label>}</L>
@@ -160,6 +175,26 @@ function App() {
           <Block><table><thead><tr><th>reference</th><th>op</th><th>issuer</th><th>status</th><th>tx</th><th/></tr></thead>
             <tbody>{ops.map(o=><tr key={o.id}><td>{o.reference}</td><td>{o.kind}</td><td><code>{o.actor_wallet||'not recorded'}</code></td><td>{o.status}</td><td><code>{o.tx_hash||'no hash; investigate'}</code></td>
               <td><button className="cmd secondary" disabled={busy||!o.tx_hash} onClick={()=>run(async()=>{const result=await api(`/api/admin/operations/${o.id}/reconcile`,token,{method:'POST'});setMessage(`Operation ${result.status}`);await refresh()})}>reconcile</button> {recoverable(o)&&<button className="cmd secondary" disabled={busy||!recoveryHash} onClick={()=>run(async()=>{await api(`/api/admin/operations/${o.id}/attach`,token,{method:'POST',body:JSON.stringify({txHash:recoveryHash})});setRecoveryHash('');setMessage('Transaction attached; reconcile its receipt.');await refresh()})}>attach</button>}</td></tr>)}</tbody></table></Block></>}
+      </div>}
+
+      {current==='#vote' && <div>
+        <L c># anonymous ballot · one vote per approved member per proposal</L>
+        <L c># votes are relayed: your wallet is never used, so it cannot be linked to your vote</L>
+        {!ballotAddress?<L c># ballot is not configured on the issuer service</L>:<>
+        <L><button className="cmd secondary" disabled={busy} onClick={()=>run(loadProposals)}>zkcg proposals list</button></L>
+        {proposals?.length===0&&<L c># no proposals yet</L>}
+        {proposals?.map(p=><React.Fragment key={p.id}>
+          <L/>
+          <L><span className="out">#{p.id}</span> {p.title} <span className="cm">· {p.open?`open until ${new Date(p.deadline*1000).toLocaleString()}`:'closed'}</span></L>
+          <Block><table><thead><tr><th>option</th><th>votes</th><th/></tr></thead><tbody>{p.options.map((o,i)=>{const total=p.tallies.reduce((a,b)=>a+b,0);return <tr key={i}><td>{i} · {o}</td><td>{p.tallies[i]}</td><td className="bar-cell"><span className="bar" style={{width:`${total?Math.round(100*p.tallies[i]/total):0}%`}}/></td></tr>;})}</tbody></table></Block>
+          {p.open&&<L>
+            <label className="filter flush"><span>--option</span><select aria-label={`Option for proposal ${p.id}`} value={choice[p.id]??0} onChange={e=>setChoice(c=>({...c,[p.id]:Number(e.target.value)}))}>{p.options.map((o,i)=><option key={i} value={i}>{o}</option>)}</select></label>
+            {' '}<button className="cmd" disabled={busy||!identity} onClick={()=>run(async()=>{if(!identity)return;setVoteLog([]);try{const hash=await castVote(address,ballotAddress,identity,p.id,choice[p.id]??0,body=>api('/api/relay/vote','',{method:'POST',body:JSON.stringify(body)}),logTo(setVoteLog));setMessage(`Vote counted: ${hash}`);}finally{await loadProposals().catch(()=>{});}})}>zkcg vote {p.id}</button>
+          </L>}
+        </React.Fragment>)}
+        {!identity&&proposals&&proposals.some(p=>p.open)&&<L c># unlock your identity (participant login → identity) to vote</L>}
+        {voteLog.map(l=><L key={l.id} className={`step ${l.state}`}><StepLine step={l}/></L>)}
+        </>}
       </div>}
 
       {current==='#audit' && <div>

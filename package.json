@@ -21,6 +21,7 @@
     "pretest:issuer": "npm run compile",
     "pretest:local-chain": "npm run compile",
     "verify:sepolia": "hardhat run scripts/verify-sepolia.cjs --network sepolia",
+    "verify:etherscan": "hardhat run scripts/verify-etherscan.cjs --network sepolia",
     "smoke:sepolia": "hardhat run scripts/smoke-sepolia.cjs --network sepolia",
     "test:artifacts": "node test-browser/artifacts.cjs",
     "test:artifacts:node": "node --test --test-force-exit server/test/proving-artifacts.test.cjs",

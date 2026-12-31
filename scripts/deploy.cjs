@@ -40,7 +40,8 @@ async function main() {
     const verifier = await deploy('SemaphoreVerifier', await ethers.getContractFactory('SemaphoreVerifier'), []);
     const semaphore = await deploy('Semaphore', await ethers.getContractFactory('Semaphore', { libraries: { PoseidonT3: await poseidon.contract.getAddress() } }), [await verifier.contract.getAddress()]);
     const gate = await deploy('ComplianceGate', await ethers.getContractFactory('ComplianceGate'), [await semaphore.contract.getAddress(), issuer.address, ethers.id('zkcg-registration-v1')]);
-    const result = { creationBlock: gate.receipt.blockNumber, chainId:chain.chainId.toString(), issuer:issuer.address, poseidon:await poseidon.contract.getAddress(), verifier:await verifier.contract.getAddress(), semaphore:await semaphore.contract.getAddress(), gate:await gate.contract.getAddress(), groupId:(await gate.contract.groupId()).toString() };
+    const ballot = await deploy('AnonymousBallot', await ethers.getContractFactory('AnonymousBallot'), [await gate.contract.getAddress()]);
+    const result = { creationBlock: gate.receipt.blockNumber, chainId:chain.chainId.toString(), issuer:issuer.address, poseidon:await poseidon.contract.getAddress(), verifier:await verifier.contract.getAddress(), semaphore:await semaphore.contract.getAddress(), gate:await gate.contract.getAddress(), ballot:await ballot.contract.getAddress(), groupId:(await gate.contract.groupId()).toString() };
     record({step:'deployment', status:'complete', ...result});
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {

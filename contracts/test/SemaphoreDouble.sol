@@ -12,6 +12,7 @@ contract SemaphoreDouble {
     function removeMember(uint256, uint256, uint256[] calldata) external { root++; }
     function getMerkleTreeRoot(uint256) external view returns (uint256) { return root; }
     function setRejectProof(bool value) external { rejectProof = value; }
+    function verifyProof(uint256, ISemaphore.SemaphoreProof calldata) external view returns (bool) { return !rejectProof; }
     function validateProof(uint256, ISemaphore.SemaphoreProof calldata proof) external {
         require(!rejectProof && !used[proof.nullifier], "invalid proof");
         used[proof.nullifier] = true;

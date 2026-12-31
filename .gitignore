@@ -11,3 +11,7 @@ dist/
 deployments/
 
 *.keystore.json
+
+# Research artifacts (not part of the codebase)
+research_notes/
+reports/

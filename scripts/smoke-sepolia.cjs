@@ -65,7 +65,7 @@ async function main() {
     const otherProof = await generateProof(identity, group, await gate.registrationMessage(second.address), scope);
     await transaction('register', () => gate.connect(participant).registerWithProof(proof));
     if (!await gate.registered(participant.address)) throw new Error('Registration state not set');
-    await expectError('replay', () => gate.connect(second).registerWithProof.staticCall(otherProof), 'Semaphore__YouAreUsingTheSameNullifierTwice()');
+    await expectError('replay', () => gate.connect(second).registerWithProof.staticCall(otherProof), 'NullifierUsed()');
     const siblings = group.generateMerkleProof(group.indexOf(identity.commitment)).siblings;
     await transaction('revoke', () => gate.revokeIdentity(identity.commitment, siblings));
     if (await gate.approved(identity.commitment)) throw new Error('Commitment remains approved');

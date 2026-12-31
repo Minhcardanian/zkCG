@@ -39,14 +39,14 @@ describe("ComplianceGate policy boundaries (verifier double)", function () {
     await gate.approveIdentity(11);
     const p = await proof(alice);
     await sem.setRejectProof(true);
-    await rejects(() => gate.connect(alice).registerWithProof(p), "invalid proof");
+    await rejects(() => gate.connect(alice).registerWithProof(p), "InvalidProof");
     expect(await gate.registered(alice.address)).to.equal(false);
-    expect(await sem.used(p.nullifier)).to.equal(false);
+    expect(await gate.nullifierUsed(p.nullifier)).to.equal(false);
     await sem.setRejectProof(false);
     await gate.connect(alice).registerWithProof(p);
     expect(await gate.registered(alice.address)).to.equal(true);
     const copiedNullifier = await proof(bob);
-    await rejects(() => gate.connect(bob).registerWithProof(copiedNullifier), "invalid proof");
+    await rejects(() => gate.connect(bob).registerWithProof(copiedNullifier), "NullifierUsed");
     expect(await gate.registered(bob.address)).to.equal(false);
   });
 });

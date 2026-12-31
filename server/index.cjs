@@ -20,11 +20,17 @@ async function main() {
     const artifact = require('../artifacts/contracts/ComplianceGate.sol/ComplianceGate.json');
     const gate = new ethers.Contract(GATE_ADDRESS, artifact.abi, signer);
     if ((await gate.issuer()).toLowerCase() !== signer.address.toLowerCase()) throw new Error('Signer does not match gate issuer');
+    let ballot = null;
+    if (process.env.BALLOT_ADDRESS) {
+      if (!ethers.isAddress(process.env.BALLOT_ADDRESS)) throw new Error('Invalid BALLOT_ADDRESS');
+      ballot = new ethers.Contract(process.env.BALLOT_ADDRESS, require('../artifacts/contracts/AnonymousBallot.sol/AnonymousBallot.json').abi, signer);
+      if ((await ballot.gate()).toLowerCase() !== GATE_ADDRESS.toLowerCase()) throw new Error('Ballot is not bound to this gate');
+    }
     pool = new Pool({ connectionString: DATABASE_URL });
     await pool.query(fs.readFileSync(require.resolve('./schema.sql'), 'utf8'));
     await bindDatabase(pool, await deploymentFingerprint(gate));
     const port = Number(process.env.PORT || 3001);
-    const server = createApp({ pool, gate, issuerAddresses, chainId: chain.chainId.toString(), gateAddress: ethers.getAddress(GATE_ADDRESS) }).listen(port, '127.0.0.1', () => console.log(`Issuer API listening on 127.0.0.1:${port}`));
+    const server = createApp({ pool, gate, ballot, issuerAddresses, chainId: chain.chainId.toString(), gateAddress: ethers.getAddress(GATE_ADDRESS) }).listen(port, '127.0.0.1', () => console.log(`Issuer API listening on 127.0.0.1:${port}`));
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(async () => { await pool.end(); provider.destroy(); }));
   } catch (error) {
     if (pool) await pool.end();
